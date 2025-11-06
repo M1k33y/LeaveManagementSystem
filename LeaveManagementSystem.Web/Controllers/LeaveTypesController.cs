@@ -7,23 +7,25 @@ using System.Threading.Tasks;
 using LeaveManagementSystem.Web.Data;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
+using AutoMapper;
+using LeaveManagementSystem.Web.Models.LeaveTypes;
+using LeaveManagementSystem.Web.Services;
 
 namespace LeaveManagementSystem.Web.Controllers
 {
-    public class LeaveTypesController : Controller
+    public class LeaveTypesController(ILeaveTypesService leaveTypesService) : Controller
     {
-        private readonly ApplicationDbContext _context;
+        
+        private const string NameExistsValidationMessage = "Leave Type with the same name already exists.";
+        private readonly ILeaveTypesService _leaveTypesService = leaveTypesService;
 
-        public LeaveTypesController(ApplicationDbContext context)
-        {
-            _context = context;
-        }
 
 
         public async Task<IActionResult> Index()
         {
-            var leaveTypes = await _context.LeaveTypes.ToListAsync();
-            return View(leaveTypes);
+            var viewData = await _leaveTypesService.GetAll();
+
+            return View(viewData);
         }
 
 
@@ -37,25 +39,31 @@ namespace LeaveManagementSystem.Web.Controllers
         // POST: LeaveTypesController/Create
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Create([Bind("Id,Name,NumberOfDays")] LeaveType leaveType)
+        public async Task<IActionResult> Create(LeaveTypeCreateVM leaveTypeCreate)
         {
+            if(await _leaveTypesService.CheckIfLeaveTypeExists(leaveTypeCreate.Name))
+            {
+                ModelState.AddModelError(nameof(leaveTypeCreate.Name), NameExistsValidationMessage);
+            }
+
             if (ModelState.IsValid)
             {
-                _context.Add(leaveType);
-                await _context.SaveChangesAsync();
+               await _leaveTypesService.Create(leaveTypeCreate);
                 return RedirectToAction(nameof(Index));
             }
-            return View(leaveType);
+            return View(leaveTypeCreate);
 
 
         }
 
+
+      
         public async Task<IActionResult> Details(int? id)
         {
             if (id == null)
                 return NotFound();
 
-            var leaveType = await _context.LeaveTypes.FirstOrDefaultAsync(m => m.Id == id);
+            var leaveType =await _leaveTypesService.Get<LeaveTypeReadOnlyVM>(id.Value);
 
             if (leaveType == null)
                 return NotFound();
@@ -69,7 +77,8 @@ namespace LeaveManagementSystem.Web.Controllers
             if (id == null)
                 return NotFound();
 
-            var leaveType = await _context.LeaveTypes.FindAsync(id);
+
+            var leaveType = await _leaveTypesService.Get<LeaveTypeEditVM>(id.Value);
 
             if (leaveType == null)
                 return NotFound();
@@ -81,33 +90,35 @@ namespace LeaveManagementSystem.Web.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Edit(int id, [Bind("Id,Name,NumberOfDays")] LeaveType leaveType)
+        public async Task<IActionResult> Edit(int id,LeaveTypeEditVM leaveTypeEdit)
         {
-            if (id != leaveType.Id)
+            if (id != leaveTypeEdit.Id)
                 return NotFound();
+
+            if (await _leaveTypesService.CheckIfLeaveTypeExistsForEdit(leaveTypeEdit))
+            {
+                ModelState.AddModelError(nameof(leaveTypeEdit.Name),NameExistsValidationMessage);
+            }
 
             if (ModelState.IsValid)
             {
                 try
                 {
-                    _context.Update(leaveType);
-                    await _context.SaveChangesAsync();
+                    await _leaveTypesService.Edit(leaveTypeEdit);
                 }
                 catch (DbUpdateConcurrencyException)
                 {
-                    if (!LeaveTypeExists(leaveType.Id))
+                    if (!_leaveTypesService.LeaveTypeExists(leaveTypeEdit.Id))
                         return NotFound();
                     else
                         throw;
                 }
                 return RedirectToAction(nameof(Index));
             }
-            return View(leaveType);
+            return View(leaveTypeEdit);
         }
-        private bool LeaveTypeExists(int id)
-        {
-            return _context.LeaveTypes.Any(e => e.Id == id);
-        }
+
+       
 
         // GET: LeaveTypesController/Delete/5
         public async Task<IActionResult> Delete(int? id)
@@ -115,11 +126,10 @@ namespace LeaveManagementSystem.Web.Controllers
             if (id == null)
                 return NotFound();
 
-            var leaveType = await _context.LeaveTypes.FirstOrDefaultAsync(m => m.Id == id);
+            var leaveType = await _leaveTypesService.Get<LeaveTypeReadOnlyVM>(id.Value);
 
             if (leaveType == null)
                 return NotFound();
-
             return View(leaveType);
         }
 
@@ -128,12 +138,7 @@ namespace LeaveManagementSystem.Web.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeleteConfirmed(int id)
         {
-            var leaveType = await _context.LeaveTypes.FindAsync(id);
-            if (leaveType != null)
-            {
-                _context.LeaveTypes.Remove(leaveType);
-                await _context.SaveChangesAsync();
-            }
+           await  _leaveTypesService.Remove(id);
             return RedirectToAction(nameof(Index));
         }
     }
